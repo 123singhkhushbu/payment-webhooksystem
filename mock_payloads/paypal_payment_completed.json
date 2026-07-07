@@ -1,0 +1,13 @@
+{
+  "id": "WH-2WR32451HC0233532-67976317FL4543714",
+  "event_type": "PAYMENT.CAPTURE.COMPLETED",
+  "resource": {
+    "id": "3C679366HH908993F",
+    "status": "COMPLETED",
+    "amount": {
+      "currency_code": "USD",
+      "value": "50.00"
+    }
+  },
+  "create_time": "2026-07-06T10:15:00Z"
+}
