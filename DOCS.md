@@ -8,26 +8,31 @@ Interactive Swagger UI is also available at `/docs` when the server is running.
 
 ## 1. `POST /webhook/payments`
 
-Accepts a payment status webhook from Razorpay or PayPal.
+Accepts a payment status webhook from Razorpay or PayPal, uploaded as a JSON file
+(`multipart/form-data`). This shape was chosen deliberately so the endpoint is
+directly testable from Swagger UI's file picker at `/docs`.
 
-### Headers
+### Request
 
-| Header                  | Required | Description                                                            |
-|--------------------------|----------|--------------------------------------------------------------------------|
-| `Content-Type`           | Yes      | Must be `application/json`                                              |
-| `X-Razorpay-Signature`   | One of these two | HMAC-SHA256 signature of the raw body, for Razorpay-shaped payloads |
-| `X-PayPal-Signature`     | One of these two | HMAC-SHA256 signature of the raw body, for PayPal-shaped payloads   |
+| Part                    | Required | Description                                                              |
+|--------------------------|----------|----------------------------------------------------------------------------|
+| `file` (form field)      | Yes      | The JSON payload file (Razorpay or PayPal shape)                          |
+| `X-Razorpay-Signature`   | One of these two | HMAC-SHA256 signature of the file's raw bytes, for Razorpay payloads |
+| `X-PayPal-Signature`     | One of these two | HMAC-SHA256 signature of the file's raw bytes, for PayPal payloads   |
 
 ### Signature Scheme
 
 ```
-signature = HMAC_SHA256(secret, raw_request_body).hexdigest()
+signature = HMAC_SHA256(secret, raw_file_bytes).hexdigest()
 ```
 
 The shared secret (default `test_secret`, configurable via the
 `WEBHOOK_SECRET` env var) must be used to sign the **exact raw bytes** of
-the request body. Use `scripts/generate_signature.py` to compute this
-during testing.
+the uploaded file. Use `scripts/generate_signature.py` to compute this:
+
+```bash
+python scripts/generate_signature.py mock_payloads/payment_authorized.json
+```
 
 ### Accepted Payload Shapes
 
@@ -95,7 +100,7 @@ event is not stored a second time:
 { "detail": "Missing or invalid webhook signature" }
 ```
 
-**`400 Bad Request`** — invalid JSON body
+**`400 Bad Request`** — invalid JSON in the uploaded file
 ```json
 { "detail": "Invalid JSON payload" }
 ```
@@ -108,16 +113,23 @@ event is not stored a second time:
 { "detail": "Missing required field(s): payment_id" }
 ```
 
-### Example
+### Example (curl)
 
 ```bash
 SIG=$(python scripts/generate_signature.py mock_payloads/payment_authorized.json)
 
 curl -X POST http://localhost:8000/webhook/payments \
-  -H "Content-Type: application/json" \
   -H "X-Razorpay-Signature: $SIG" \
-  --data-binary @mock_payloads/payment_authorized.json
+  -F "file=@mock_payloads/payment_authorized.json"
 ```
+
+### Example (Swagger UI)
+
+1. Open `http://localhost:8000/docs`
+2. Expand `POST /webhook/payments` -> Try it out
+3. Click **Choose File**, select a file from `mock_payloads/`
+4. Paste a signature (from `scripts/generate_signature.py`) into `X-Razorpay-Signature`
+5. Execute
 
 ---
 
@@ -176,4 +188,3 @@ Simple liveness check.
 ```json
 { "status": "healthy" }
 ```
-

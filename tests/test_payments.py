@@ -1,6 +1,5 @@
 import hashlib
 import hmac
-import json
 import os
 
 SECRET = "test_secret"
@@ -18,9 +17,10 @@ def load_payload(filename: str) -> bytes:
 
 def post_webhook(client, filename: str):
     body = load_payload(filename)
+    files = {"file": (filename, body, "application/json")}
     return client.post(
         "/webhook/payments",
-        content=body,
+        files=files,
         headers={"X-Razorpay-Signature": sign(body)},
     )
 

@@ -1,4 +1,5 @@
 # Payment Webhook System
+
 A minimal, secure webhook listener built with **FastAPI** that accepts mocked
 payment status updates from providers such as **Razorpay** and **PayPal**,
 validates their authenticity, de-duplicates them, and exposes an API to
@@ -89,37 +90,48 @@ python scripts/generate_signature.py mock_payloads/payment_authorized.json
 # -> prints the correct hex-encoded HMAC-SHA256 signature
 ```
 
+The endpoint accepts the payload as an **uploaded file** (`multipart/form-data`)
+rather than a raw JSON body. This is a deliberate trade-off: it means the
+endpoint is directly testable from the browser via Swagger UI's
+"Choose File" button at `/docs`, at the cost of not matching a real
+provider's exact request shape (which sends raw `application/json`). The
+signature is still computed over the exact raw bytes of the uploaded file,
+using the same HMAC-SHA256 scheme.
+
 ### End-to-end example
 
 ```bash
 # 1. Generate a valid signature for a mock payload
 SIG=$(python scripts/generate_signature.py mock_payloads/payment_authorized.json)
 
-# 2. Send the webhook (use --data-binary, not -d, to preserve exact bytes)
+# 2. Send the webhook as a file upload
 curl -X POST http://localhost:8000/webhook/payments \
-  -H "Content-Type: application/json" \
   -H "X-Razorpay-Signature: $SIG" \
-  --data-binary @mock_payloads/payment_authorized.json
+  -F "file=@mock_payloads/payment_authorized.json"
 
 # 3. Fetch the event history for that payment
 curl http://localhost:8000/payments/pay_014/events
 ```
 
-> **Note:** use `curl --data-binary @file`, not `curl -d @file`. Plain `-d`
-> silently strips newlines from the file, which changes the bytes being
-> signed and causes a valid signature to fail verification.
-
 Sending the same payload twice returns `"duplicate": true` the second time
 and does not create a second row.
+
+### Testing from Swagger UI (no terminal needed for the request itself)
+
+1. Start the server, then open `http://localhost:8000/docs`
+2. Generate a signature in a terminal: `python scripts/generate_signature.py mock_payloads/payment_authorized.json`
+3. Expand `POST /webhook/payments` -> **Try it out**
+4. Click **Choose File** and select a file from `mock_payloads/`
+5. Paste the generated signature into the `X-Razorpay-Signature` header field
+6. Click **Execute**
 
 ### PayPal-format example
 
 ```bash
 SIG=$(python scripts/generate_signature.py mock_payloads/paypal_payment_completed.json)
 curl -X POST http://localhost:8000/webhook/payments \
-  -H "Content-Type: application/json" \
   -H "X-PayPal-Signature: $SIG" \
-  --data-binary @mock_payloads/paypal_payment_completed.json
+  -F "file=@mock_payloads/paypal_payment_completed.json"
 ```
 
 ## Running the Tests

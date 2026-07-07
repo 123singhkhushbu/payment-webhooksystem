@@ -16,13 +16,16 @@ def load_payload(filename: str) -> bytes:
         return f.read()
 
 
+def post_webhook(client, body: bytes, signature: str = None, header_name: str = "X-Razorpay-Signature"):
+    """Helper: POST a payload as a file upload, matching what the API expects."""
+    headers = {header_name: signature} if signature is not None else {}
+    files = {"file": ("payload.json", body, "application/json")}
+    return client.post("/webhook/payments", files=files, headers=headers)
+
+
 def test_valid_signature_creates_event(client):
     body = load_payload("payment_authorized.json")
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": sign(body)},
-    )
+    resp = post_webhook(client, body, sign(body))
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
@@ -32,47 +35,31 @@ def test_valid_signature_creates_event(client):
 
 def test_missing_signature_is_rejected(client):
     body = load_payload("payment_authorized.json")
-    resp = client.post("/webhook/payments", content=body)
+    resp = post_webhook(client, body, signature=None)
     assert resp.status_code == 403
 
 
 def test_incorrect_signature_is_rejected(client):
     body = load_payload("payment_authorized.json")
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": "not_the_right_signature"},
-    )
+    resp = post_webhook(client, body, "not_the_right_signature")
     assert resp.status_code == 403
 
 
 def test_signature_with_wrong_secret_is_rejected(client):
     body = load_payload("payment_authorized.json")
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": sign(body, secret="wrong_secret")},
-    )
+    resp = post_webhook(client, body, sign(body, secret="wrong_secret"))
     assert resp.status_code == 403
 
 
 def test_invalid_json_is_rejected(client):
     body = b'{"event": "payment.authorized", invalid'
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": sign(body)},
-    )
+    resp = post_webhook(client, body, sign(body))
     assert resp.status_code == 400
 
 
 def test_unrecognized_payload_shape_is_rejected(client):
     body = json.dumps({"foo": "bar"}).encode()
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": sign(body)},
-    )
+    resp = post_webhook(client, body, sign(body))
     assert resp.status_code == 400
 
 
@@ -85,20 +72,16 @@ def test_payload_missing_required_field_is_rejected(client):
             "payload": {"payment": {"entity": {"status": "authorized"}}},
         }
     ).encode()
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": sign(body)},
-    )
+    resp = post_webhook(client, body, sign(body))
     assert resp.status_code == 400
 
 
 def test_duplicate_event_id_is_idempotent(client):
     body = load_payload("payment_authorized.json")
-    headers = {"X-Razorpay-Signature": sign(body)}
+    sig = sign(body)
 
-    first = client.post("/webhook/payments", content=body, headers=headers)
-    second = client.post("/webhook/payments", content=body, headers=headers)
+    first = post_webhook(client, body, sig)
+    second = post_webhook(client, body, sig)
 
     assert first.status_code == 200
     assert second.status_code == 200
@@ -112,11 +95,7 @@ def test_duplicate_event_id_is_idempotent(client):
 
 def test_paypal_format_payload_is_accepted(client):
     body = load_payload("paypal_payment_completed.json")
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-PayPal-Signature": sign(body)},
-    )
+    resp = post_webhook(client, body, sign(body), header_name="X-PayPal-Signature")
     assert resp.status_code == 200
     data = resp.json()
     assert data["event_id"] == "WH-2WR32451HC0233532-67976317FL4543714"
@@ -131,11 +110,7 @@ def test_paypal_format_payload_is_accepted(client):
 
 def test_razorpay_payment_failed_is_stored_with_correct_status(client):
     body = load_payload("payment_failed.json")
-    resp = client.post(
-        "/webhook/payments",
-        content=body,
-        headers={"X-Razorpay-Signature": sign(body)},
-    )
+    resp = post_webhook(client, body, sign(body))
     assert resp.status_code == 200
 
     events = client.get("/payments/pay_001/events").json()
